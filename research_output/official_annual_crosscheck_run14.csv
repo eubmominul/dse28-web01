@@ -1,0 +1,15 @@
+ticker,period,metric,dse_rendered_value,official_report_value,result,report_basis,official_report_url
+EBL,FY2025,EPS,5.23,5.23,MATCH,Group consolidated,https://www.ebl.com.bd/assets/reports/annual/EBL-ANNUAL-REPORT-2025.pdf
+EBL,FY2025,NAVPS,31.38,31.38,MATCH,Group consolidated,https://www.ebl.com.bd/assets/reports/annual/EBL-ANNUAL-REPORT-2025.pdf
+BRACBANK,FY2025,EPS,9.12,9.12,MATCH,Group consolidated,https://brackweb.s3.ap-southeast-1.amazonaws.com/uploads/all/Annual_Report_20256a0c250949d24.pdf
+BRACBANK,FY2025,NAVPS,51.56,51.56,MATCH,Group consolidated,https://brackweb.s3.ap-southeast-1.amazonaws.com/uploads/all/Annual_Report_20256a0c250949d24.pdf
+GP,FY2025,EPS,21.90,21.90,MATCH,Company,https://cdn01da.grameenphone.com/sites/default/files/2026-03/Annual%20Report%202025%20of%20GP.pdf
+GP,FY2025,NAVPS,41.49,41.49,MATCH,Company,https://cdn01da.grameenphone.com/sites/default/files/2026-03/Annual%20Report%202025%20of%20GP.pdf
+ACMELAB,FY2025-26,EPS,12.65,12.65,MATCH,Company,https://www.acmeglobal.com/wp-content/uploads/2026/12/Annual-Report-2025-2026.pdf
+ACMELAB,FY2025-26,NAVPS,139.37,139.37,MATCH,Company,https://www.acmeglobal.com/wp-content/uploads/2026/12/Annual-Report-2025-2026.pdf
+BEACONPHAR,FY2025-26,EPS,8.41,8.41,MATCH,Company,https://beaconpharma.com.bd/storage/images/investor-resources/rjVtZehWLAku4T4FUBNevgjyt1m9jyvZmL4pMMmd.pdf
+BEACONPHAR,FY2025-26,NAVPS,35.83,35.83,MATCH,Company,https://beaconpharma.com.bd/storage/images/investor-resources/rjVtZehWLAku4T4FUBNevgjyt1m9jyvZmL4pMMmd.pdf
+BSRMLTD,FY2025-26,EPS,23.54,23.54,MATCH,Issuer report financial summary; basis to confirm in full statement,https://bsrm.com/wp-content/uploads/2026/11/BSRMLTD_AR_2025-26_Compressed_36MB.pdf
+BSRMLTD,FY2025-26,NAVPS,186.06,186.06,MATCH,Issuer report financial summary; basis to confirm in full statement,https://bsrm.com/wp-content/uploads/2026/11/BSRMLTD_AR_2025-26_Compressed_36MB.pdf
+BSRMSTEEL,FY2025-26,EPS,19.03,19.03,MATCH,Company audited financial statements,https://bsrm.com/wp-content/uploads/2026/10/BSRMSTEEL-FS-June-30-2026.pdf
+BSRMSTEEL,FY2025-26,NAVPS,106.36,106.36,MATCH,Company audited financial statements,https://bsrm.com/wp-content/uploads/2026/10/BSRMSTEEL-FS-June-30-2026.pdf
