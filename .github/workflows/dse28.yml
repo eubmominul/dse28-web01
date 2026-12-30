@@ -8,7 +8,7 @@ on:
       - "scrape_dse28.py"
       - ".github/workflows/dse28.yml"
   schedule:
-    - cron: "30 4 * * 0-4"
+    - cron: "0 13 * * 4"
 
 jobs:
   collect:
