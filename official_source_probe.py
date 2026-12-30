@@ -67,7 +67,7 @@ async def main():
                     before = len(events)
                     detail = {"clicked":False,"before_url":page.url}
                     try:
-                        loc = page.locator("button").filter(has_text=re.compile(r"^\\s*"+re.escape(term)+r"\\s*$",re.I)).first
+                        loc = page.locator("button").filter(has_text=re.compile(r"^\s*"+re.escape(term)+r"\s*$",re.I)).first
                         if await loc.count():
                             await loc.scroll_into_view_if_needed(timeout=5000)
                             await loc.click(timeout=10000, force=True)
