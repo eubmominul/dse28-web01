@@ -115,6 +115,36 @@ def latest_annual(period_rows, metric):
     row = max(dated, key=lambda x: int(x["fiscal_year"])) if dated else candidates[-1]
     return row["value"]
 
+def resolve_company_page(page, ticker):
+    """Resolve StockNow search result to the actual company detail route."""
+    search_url = "https://stocknow.com.bd/search?symbol=" + ticker
+    page.goto(search_url, wait_until="domcontentloaded", timeout=60000)
+    page.wait_for_timeout(4000)
+    links = page.locator("a").evaluate_all("""els => els.map(a => ({
+        text: (a.innerText || a.textContent || "").trim(),
+        href: a.href || ""
+    })).filter(x => x.href && /\\/stocks\\//i.test(x.href))""")
+    exact = [x for x in links if re.search(rf"\\b{re.escape(ticker)}\\b", x["text"], re.I)
+             or re.search(rf"/stocks/{re.escape(ticker)}(?:[/?#]|$)", x["href"], re.I)]
+    if not exact:
+        exact = [x for x in links if ticker.lower() in x["href"].lower()]
+    if not exact:
+        return {"resolved": False, "search_url": search_url, "links": links[:40]}
+    target = exact[0]["href"]
+    page.goto(target, wait_until="domcontentloaded", timeout=60000)
+    page.wait_for_timeout(3000)
+    body = page.locator("body").inner_text(timeout=15000)
+    return {
+        "resolved": True,
+        "search_url": search_url,
+        "selected_text": exact[0]["text"][:300],
+        "selected_href": target,
+        "final_url": page.url,
+        "title": page.title()[:300],
+        "body_length": len(body),
+        "body_preview": body[:2500]
+    }
+
 def main():
     endpoint = os.environ["APPS_SCRIPT_URL"]
     token = os.environ["EXPORT_TOKEN"]
@@ -143,6 +173,15 @@ def main():
                 response = page.goto(url, wait_until="domcontentloaded", timeout=60000)
                 record["http_status"] = response.status if response else None
                 page.wait_for_timeout(2500)
+                # ACMELAB direct route currently resolves to the generic stock board.
+                # Resolve its exact company link through StockNow's own search page.
+                if ticker == "ACMELAB":
+                    route_diag = resolve_company_page(page, ticker)
+                    record["route_resolution"] = route_diag
+                    if not route_diag.get("resolved"):
+                        raise RuntimeError("StockNow search did not expose an exact company detail link")
+                    if len(page.locator("body").inner_text(timeout=15000)) < 300:
+                        raise RuntimeError("Resolved ACMELAB detail page is blank")
                 if ticker == "ACMELAB":
                     record["diagnostics"] = {
                         "initial_url": page.url,
