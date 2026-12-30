@@ -29,7 +29,7 @@ jobs:
       - name: Upload browser inspection results
         uses: actions/upload-artifact@v4
         with:
-          name: dse28-browser-source-inspection-\${{ github.run_number }}
+          name: dse28-browser-source-inspection-${{ github.run_number }}
           path: research_output/
           if-no-files-found: error
           retention-days: 30
