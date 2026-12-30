@@ -67,9 +67,10 @@ async def main():
                     before = len(events)
                     detail = {"clicked":False,"before_url":page.url}
                     try:
-                        loc = page.locator("button,[role=tab],a").filter(has_text=re.compile(r"^\\s*"+re.escape(term)+r"\\s*$",re.I)).first
-                        if await loc.count() and await loc.is_visible():
-                            await loc.click(timeout=7000)
+                        loc = page.locator("button").filter(has_text=re.compile(r"^\\s*"+re.escape(term)+r"\\s*$",re.I)).first
+                        if await loc.count():
+                            await loc.scroll_into_view_if_needed(timeout=5000)
+                            await loc.click(timeout=10000, force=True)
                             detail["clicked"] = True
                             await page.wait_for_timeout(2500)
                             detail["after_url"] = page.url
@@ -117,6 +118,7 @@ async def main():
         "pages_loaded":sum(1 for x in results if not x["error"]),
         "financial_clicks":sum(1 for x in results if x["tab_details"].get("Financials",{}).get("clicked")),
         "disclosure_clicks":sum(1 for x in results if x["tab_details"].get("Disclosures",{}).get("clicked")),
+        "corporate_action_clicks":sum(1 for x in results if x["tab_details"].get("Corporate actions",{}).get("clicked")),
         "json_network_events":sum(1 for x in results for e in x["network_events"] if "json" in e.get("content_type","").lower()),
         "company_specific_json_events":sum(1 for x in results for e in x["network_events"] if "json" in e.get("content_type","").lower() and ticker_in_url_or_payload(x["ticker"],e)),
         "financial_data_modified":False,
