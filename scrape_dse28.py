@@ -124,6 +124,8 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        failed_requests = []
+        page.on("requestfailed", lambda req: failed_requests.append({"url": req.url[:300], "failure": str(req.failure)[:200]}))
 
         for ticker in TICKERS:
             url = BASE_URL.format(ticker)
@@ -138,8 +140,17 @@ def main():
                 "error": ""
             }
             try:
-                page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                response = page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                record["http_status"] = response.status if response else None
                 page.wait_for_timeout(2500)
+                if ticker == "ACMELAB":
+                    record["diagnostics"] = {
+                        "initial_url": page.url,
+                        "title": page.title()[:300],
+                        "body_text_before_tab": page.locator("body").inner_text(timeout=15000)[:5000],
+                        "segment_buttons": page.locator("ion-segment-button").all_inner_texts()[:30],
+                        "failed_requests_before_tab": failed_requests[-30:]
+                    }
 
                 # Financial metrics are loaded by the Ionic "Fundamental" segment.
                 try:
@@ -175,6 +186,16 @@ def main():
                     except Exception:
                         pass
                 record["raw_text"] = raw[:60000]
+                if ticker == "ACMELAB":
+                    record.setdefault("diagnostics", {}).update({
+                        "final_url": page.url,
+                        "final_title": page.title()[:300],
+                        "body_text_length": len(raw),
+                        "body_text_preview": raw[:12000],
+                        "fundamental_tab_clicked": record.get("fundamental_tab_clicked", False),
+                        "tab_error": record.get("tab_error", ""),
+                        "failed_requests_after_tab": failed_requests[-50:]
+                    })
                 lines = lines_of(raw)
 
                 fields = {
