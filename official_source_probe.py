@@ -7,127 +7,165 @@ BASE = "https://www.dse.com.bd"
 OUT = "research_output"
 os.makedirs(OUT, exist_ok=True)
 
-async def safe_text(locator, limit=30000):
+async def txt(loc, limit=60000):
+    try: return (await loc.inner_text(timeout=10000))[:limit]
+    except Exception: return ""
+
+async def html(loc, limit=100000):
+    try: return (await loc.evaluate("(e)=>e.outerHTML", timeout=10000))[:limit]
+    except Exception: return ""
+
+async def all_links(page):
     try:
-        return (await locator.inner_text(timeout=8000))[:limit]
-    except Exception:
-        return ""
+        return await page.locator("a[href]").evaluate_all("""els=>els.map(a=>({text:(a.innerText||a.getAttribute('aria-label')||'').trim().slice(0,250),href:a.href})).filter(x=>x.href)""")
+    except Exception: return []
+
+def parse_disclosures(ticker, text, source_url):
+    # DSE disclosure feed is rendered as date, headline, category, narrative blocks.
+    lines = [x.strip() for x in text.splitlines()]
+    date_re = re.compile(r"^\d{1,2}\s+[A-Z]{3}\s+\d{4}$", re.I)
+    out, current = [], None
+    for line in lines:
+        if date_re.match(line):
+            if current and (current.get("headline") or current.get("content")): out.append(current)
+            current = {"ticker":ticker,"date":line,"headline":"","category":"","content":"","source_url":source_url}
+        elif current is not None:
+            if not current["headline"]:
+                current["headline"] = line
+            elif not current["category"] and len(line) < 50 and line.isupper():
+                current["category"] = line
+            else:
+                current["content"] += (("\n" if current["content"] else "") + line)
+    if current and (current.get("headline") or current.get("content")): out.append(current)
+    return out
+
+def parse_financial_rows(ticker, text, source_url):
+    # Preserve the DSE-rendered table rows verbatim; do not infer accounting fields from column position.
+    rows=[]
+    section=""
+    for line in text.splitlines():
+        s=line.strip()
+        if not s: continue
+        if re.search(r"Financial snapshot|Interim Financial Performance|Financial Performance as per Audited|P/E Ratio based on",s,re.I):
+            section=s
+        if "\t" in s or re.match(r"^20\d{2}\s",s):
+            rows.append({"ticker":ticker,"section":section,"raw_row":s,"source_url":source_url})
+    return rows
+
+async def click_tab(page, term):
+    loc = page.locator("button").filter(has_text=re.compile(r"^\s*"+re.escape(term)+r"\s*$",re.I)).first
+    if await loc.count() == 0: return {"clicked":False,"url":page.url,"text":"","html":"","links":[]}
+    await loc.scroll_into_view_if_needed(timeout=8000)
+    await loc.click(timeout=12000, force=True)
+    await page.wait_for_timeout(1800)
+    return {"clicked":True,"url":page.url,"text":await txt(page.locator("main").first),
+            "html":await html(page.locator("main").first),"links":await all_links(page)}
+
+async def expand_disclosures(page, max_clicks=12):
+    # Click only a visible Load more control; bounded to avoid infinite pagination.
+    clicks=0
+    while clicks < max_clicks:
+        candidates=page.get_by_text(re.compile(r"^\s*Load more\s*$",re.I))
+        try:
+            n=await candidates.count()
+            if not n: break
+            target=candidates.last
+            if not await target.is_visible(): break
+            await target.scroll_into_view_if_needed(timeout=5000)
+            await target.click(timeout=8000)
+            await page.wait_for_timeout(900)
+            clicks += 1
+        except Exception: break
+    return clicks
 
 async def main():
-    stamp = datetime.now(timezone.utc).isoformat()
-    results = []
+    stamp=datetime.now(timezone.utc).isoformat()
+    companies=[]; financial_rows=[]; disclosure_rows=[]; pdf_rows=[]; errors=[]
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
-        context = await browser.new_context(viewport={"width":1440,"height":1100})
+        browser=await p.chromium.launch(headless=True)
+        context=await browser.new_context(viewport={"width":1440,"height":1100}, accept_downloads=False)
         for ticker in TICKERS:
-            page = await context.new_page()
-            events, tab_details = [], {}
+            page=await context.new_page()
+            events=[]
             async def on_response(response):
                 try:
-                    req = response.request
-                    typ = req.resource_type
-                    ct = response.headers.get("content-type", "")
-                    if typ not in ("xhr","fetch","document","script") and "json" not in ct.lower():
-                        return
-                    item = {"url":response.url,"status":response.status,"content_type":ct,
-                            "resource_type":typ,"method":req.method}
-                    if req.post_data:
-                        item["post_data"] = req.post_data[:3000]
-                    if "json" in ct.lower() or "text" in ct.lower():
+                    req=response.request; ct=response.headers.get("content-type","")
+                    if req.resource_type not in ("xhr","fetch","document") and "json" not in ct.lower(): return
+                    ev={"url":response.url,"status":response.status,"content_type":ct,"resource_type":req.resource_type,"method":req.method}
+                    if req.post_data: ev["post_data"]=req.post_data[:3000]
+                    if "json" in ct.lower():
                         try:
-                            raw = await response.text()
-                            item["body_chars"] = len(raw)
-                            item["body_preview"] = raw[:12000]
-                        except Exception as ex:
-                            item["body_error"] = type(ex).__name__
-                    events.append(item)
-                except Exception as ex:
-                    events.append({"url":response.url,"capture_error":type(ex).__name__})
-            page.on("response", on_response)
+                            raw=await response.text(); ev["body_chars"]=len(raw); ev["body_preview"]=raw[:20000]
+                        except Exception: pass
+                    events.append(ev)
+                except Exception: pass
+            page.on("response",on_response)
+            result={"ticker":ticker,"profile_url":f"{BASE}/company/{ticker}","status":"PENDING","tabs":{},"network_events":events}
             try:
-                await page.goto(f"{BASE}/company/{ticker}", wait_until="domcontentloaded", timeout=60000)
-                try: await page.wait_for_load_state("networkidle", timeout=15000)
+                await page.goto(result["profile_url"],wait_until="domcontentloaded",timeout=60000)
+                try: await page.wait_for_load_state("networkidle",timeout=12000)
                 except Exception: pass
-                await page.wait_for_timeout(2500)
-                initial_url = page.url
-                title = await page.title()
-                body = await safe_text(page.locator("body"), 30000)
-                main_text = await safe_text(page.locator("main").first, 30000)
-                main_html = ""
-                try: main_html = (await page.locator("main").first.evaluate("(e)=>e.outerHTML"))[:50000]
-                except Exception: pass
-                controls = await page.locator("button,[role=tab],a").evaluate_all("""els=>els.map((e,i)=>({
-                    i,tag:e.tagName,role:e.getAttribute('role'),text:(e.innerText||e.getAttribute('aria-label')||'').trim().slice(0,180),
-                    href:e.href||'',ariaSelected:e.getAttribute('aria-selected'),dataState:e.getAttribute('data-state'),
-                    cls:String(e.className||'').slice(0,250),outer:e.outerHTML.slice(0,1200)
-                })).filter(x=>x.text && /financial|disclos|overview|corporate|announcement/i.test(x.text)).slice(0,60)""")
-                links = await page.locator("a[href]").evaluate_all("""els=>els.map(a=>({text:(a.innerText||a.getAttribute('aria-label')||'').trim().slice(0,180),href:a.href})).filter(x=>x.href)""")
-                # Click actual button/tab controls, then capture main region and resulting requests.
-                for term in ("Financials","Disclosures","Corporate actions"):
-                    before = len(events)
-                    detail = {"clicked":False,"before_url":page.url}
-                    try:
-                        loc = page.locator("button").filter(has_text=re.compile(r"^\s*"+re.escape(term)+r"\s*$",re.I)).first
-                        if await loc.count():
-                            await loc.scroll_into_view_if_needed(timeout=5000)
-                            await loc.click(timeout=10000, force=True)
-                            detail["clicked"] = True
-                            await page.wait_for_timeout(2500)
-                            detail["after_url"] = page.url
-                            detail["body"] = await safe_text(page.locator("body"),30000)
-                            detail["main_text"] = await safe_text(page.locator("main").first,30000)
-                            try: detail["main_html"] = (await page.locator("main").first.evaluate("(e)=>e.outerHTML"))[:50000]
-                            except Exception: pass
-                            detail["new_events"] = events[before:]
-                    except Exception as ex:
-                        detail["error"] = type(ex).__name__+": "+str(ex)[:250]
-                    tab_details[term] = detail
-                results.append({"ticker":ticker,"initial_url":initial_url,"title":title,
-                    "body_chars":len(body),"body_preview":body[:12000],"main_text":main_text,
-                    "main_html":main_html,"ticker_in_body":ticker.lower() in body.lower(),
-                    "controls":controls,"links":links[:400],"tab_details":tab_details,
-                    "network_events":events[:250],"error":""})
+                await page.wait_for_timeout(1600)
+                result["title"]=await page.title()
+                result["overview_text"]=await txt(page.locator("main").first)
+                result["overview_html"]=await html(page.locator("main").first)
+                # Financials tab: capture full rendered financial history and any source links.
+                fin=await click_tab(page,"Financials")
+                result["tabs"]["Financials"]=fin
+                financial_rows.extend(parse_financial_rows(ticker,fin["text"],fin["url"]))
+                # Disclosures: expand the visible feed and retain announcement text + links.
+                dis=await click_tab(page,"Disclosures")
+                load_more=await expand_disclosures(page)
+                dis["load_more_clicks"]=load_more
+                dis["text"]=await txt(page.locator("main").first)
+                dis["html"]=await html(page.locator("main").first)
+                dis["links"]=await all_links(page)
+                result["tabs"]["Disclosures"]=dis
+                disclosure_rows.extend(parse_disclosures(ticker,dis["text"],dis["url"]))
+                # Corporate actions: dividend history / year end / AGM evidence.
+                ca=await click_tab(page,"Corporate actions")
+                result["tabs"]["Corporate actions"]=ca
+                # Collect PDF and issuer links from all three tabs and profile.
+                seen=set()
+                for tab_name,tab in result["tabs"].items():
+                    for link in tab.get("links",[]):
+                        u=link.get("href","")
+                        if u and (".pdf" in u.lower() or "dsebd.org" in u.lower() or "dse.com.bd" in u.lower()):
+                            key=(ticker,u)
+                            if key not in seen:
+                                seen.add(key); pdf_rows.append({"ticker":ticker,"tab":tab_name,"text":link.get("text",""),"url":u})
+                result["status"]="OK"
+                result["financial_text_chars"]=len(fin["text"])
+                result["disclosure_text_chars"]=len(dis["text"])
+                result["load_more_clicks"]=load_more
             except Exception as ex:
-                results.append({"ticker":ticker,"initial_url":page.url,"title":"","body_chars":0,
-                    "body_preview":"","main_text":"","main_html":"","ticker_in_body":False,
-                    "controls":[],"links":[],"tab_details":tab_details,"network_events":events[:250],
-                    "error":type(ex).__name__+": "+str(ex)[:350]})
-            print(json.dumps({"ticker":ticker,"status":"OK" if not results[-1]["error"] else "FAILED",
-                "network_events":len(events),"financial_click":tab_details.get("Financials",{}).get("clicked",False),
-                "disclosure_click":tab_details.get("Disclosures",{}).get("clicked",False)},ensure_ascii=False),flush=True)
+                result["status"]="FAILED"; result["error"]=type(ex).__name__+": "+str(ex)[:400]
+                errors.append({"ticker":ticker,"error":result["error"]})
+            companies.append(result)
+            print(json.dumps({"ticker":ticker,"status":result["status"],
+                "financial_chars":result.get("financial_text_chars",0),
+                "disclosure_chars":result.get("disclosure_text_chars",0),
+                "load_more":result.get("load_more_clicks",0)},ensure_ascii=False),flush=True)
             await page.close()
         await browser.close()
 
-    with open(f"{OUT}/dse_browser_render_inventory.json","w",encoding="utf-8") as f:
-        json.dump({"run_at_utc":stamp,"companies":results,"financial_data_modified":False},f,ensure_ascii=False,indent=2)
-    with open(f"{OUT}/dse_browser_render_inventory.csv","w",newline="",encoding="utf-8-sig") as f:
-        fields=["ticker","initial_url","body_chars","main_text_chars","ticker_in_body","network_event_count",
-                "financial_clicked","financial_main_chars","disclosure_clicked","disclosure_main_chars","company_specific_json_events","error"]
-        w=csv.DictWriter(f,fieldnames=fields); w.writeheader()
-        for x in results:
-            ft=x["tab_details"].get("Financials",{}); dt=x["tab_details"].get("Disclosures",{})
-            company_json=sum(1 for e in x["network_events"] if "json" in e.get("content_type","").lower()
-                and ticker_in_url_or_payload(x["ticker"],e))
-            w.writerow({"ticker":x["ticker"],"initial_url":x["initial_url"],"body_chars":x["body_chars"],
-                "main_text_chars":len(x["main_text"]),"ticker_in_body":x["ticker_in_body"],
-                "network_event_count":len(x["network_events"]),"financial_clicked":ft.get("clicked",False),
-                "financial_main_chars":len(ft.get("main_text","")),"disclosure_clicked":dt.get("clicked",False),
-                "disclosure_main_chars":len(dt.get("main_text","")),"company_specific_json_events":company_json,
-                "error":x["error"]})
-    summary={"result":"DSE28 DEEP TAB AND NETWORK INSPECTION COMPLETED","companies_tested":len(results),
-        "pages_loaded":sum(1 for x in results if not x["error"]),
-        "financial_clicks":sum(1 for x in results if x["tab_details"].get("Financials",{}).get("clicked")),
-        "disclosure_clicks":sum(1 for x in results if x["tab_details"].get("Disclosures",{}).get("clicked")),
-        "corporate_action_clicks":sum(1 for x in results if x["tab_details"].get("Corporate actions",{}).get("clicked")),
-        "json_network_events":sum(1 for x in results for e in x["network_events"] if "json" in e.get("content_type","").lower()),
-        "company_specific_json_events":sum(1 for x in results for e in x["network_events"] if "json" in e.get("content_type","").lower() and ticker_in_url_or_payload(x["ticker"],e)),
-        "financial_data_modified":False,
-        "note":"Discovery only. No financial values extracted or written; inspect actual tab content and JSON fields before any verification."}
-    print(json.dumps(summary,indent=2),flush=True)
+    with open(f"{OUT}/dse28_official_raw_evidence.json","w",encoding="utf-8") as f:
+        json.dump({"run_at_utc":stamp,"companies":companies,"financial_data_modified":False},f,ensure_ascii=False,indent=2)
+    def write_csv(name, rows, fields):
+        with open(f"{OUT}/{name}","w",newline="",encoding="utf-8-sig") as f:
+            w=csv.DictWriter(f,fieldnames=fields,extrasaction="ignore"); w.writeheader(); w.writerows(rows)
+    write_csv("dse28_financial_table_rows.csv",financial_rows,["ticker","section","raw_row","source_url"])
+    write_csv("dse28_disclosures.csv",disclosure_rows,["ticker","date","headline","category","content","source_url"])
+    write_csv("dse28_official_links.csv",pdf_rows,["ticker","tab","text","url"])
+    summary={"result":"DSE28 BULK OFFICIAL DATA COLLECTION COMPLETED","companies":len(companies),
+        "pages_ok":sum(x["status"]=="OK" for x in companies),
+        "financial_tabs_captured":sum(x.get("tabs",{}).get("Financials",{}).get("clicked",False) for x in companies),
+        "disclosure_tabs_captured":sum(x.get("tabs",{}).get("Disclosures",{}).get("clicked",False) for x in companies),
+        "corporate_action_tabs_captured":sum(x.get("tabs",{}).get("Corporate actions",{}).get("clicked",False) for x in companies),
+        "financial_table_rows":len(financial_rows),"disclosure_records":len(disclosure_rows),
+        "official_links":len(pdf_rows),"errors":errors,"financial_data_modified":False,
+        "note":"Rendered DSE evidence only. Values are not automatically verified or written to Master Data."}
+    with open(f"{OUT}/dse28_collection_summary.json","w",encoding="utf-8") as f: json.dump(summary,f,ensure_ascii=False,indent=2)
+    print(json.dumps(summary,ensure_ascii=False,indent=2),flush=True)
 
-def ticker_in_url_or_payload(ticker,event):
-    hay=(event.get("url","")+" "+event.get("body_preview","")+" "+event.get("post_data","")).lower()
-    return ticker.lower() in hay
-
-if __name__=="__main__":
-    asyncio.run(main())
+if __name__=="__main__": asyncio.run(main())
