@@ -20,10 +20,12 @@ TICKERS = [
 BASE_URL = "https://stocknow.com.bd/stocks/{}"
 NUMBER = r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 PERIOD_RE = re.compile(
-    r"^(Q[1-3](?:\s*[-–]\s*(?:6mnth|9mnth))?|Ann)\s*[-–]\s*(20\d{2})$",
+    r"^(Q[1-3](?:\s*[-–]\s*(?:6mnth|9mnth))?|Ann)(?:\s*[-–]\s*(20\d{2}))?$",
     re.I
 )
 NUM_RE = re.compile(rf"^{NUMBER}%?$")
+SOURCE_NA_RE = re.compile(r"^(?:N/?A|--)$", re.I)
+VALUE_RE = re.compile(rf"^(?:{NUMBER}%?|N/?A|--)$", re.I)
 
 def clean(line):
     return re.sub(r"\s+", " ", str(line)).strip()
@@ -42,7 +44,7 @@ def first_labeled_value(lines, labels):
             value = m.group(1).strip()
             if not value and i + 1 < len(lines):
                 value = lines[i + 1].strip()
-            if value and value.lower() not in blocked and NUM_RE.fullmatch(value):
+            if value and value.lower() not in blocked and (NUM_RE.fullmatch(value) or SOURCE_NA_RE.fullmatch(value)):
                 return value[:180]
     return ""
 
@@ -61,7 +63,7 @@ def parse_period_rows(text):
         if m and section:
             value = lines[i + 1] if i + 1 < len(lines) else ""
             change = lines[i + 2] if i + 2 < len(lines) else ""
-            if NUM_RE.fullmatch(value):
+            if VALUE_RE.fullmatch(value):
                 basis = (
                     "ANNUAL" if m.group(1).lower() == "ann" else
                     "CUMULATIVE_6M" if "6mnth" in m.group(1).lower() else
@@ -72,9 +74,9 @@ def parse_period_rows(text):
                     "metric": section,
                     "period_label": line,
                     "period_code": re.sub(r"\s+", "", m.group(1)).upper(),
-                    "fiscal_year": m.group(2),
-                    "value": value.replace(",", ""),
-                    "change": change.replace(",", "") if NUM_RE.fullmatch(change) else "",
+                    "fiscal_year": m.group(2) or "",
+                    "value": value.replace(",", "") if NUM_RE.fullmatch(value) else value,
+                    "change": change.replace(",", "") if NUM_RE.fullmatch(change) else (change if SOURCE_NA_RE.fullmatch(change) else ""),
                     "period_basis": basis,
                     "source": "StockNow"
                 })
@@ -109,7 +111,8 @@ def latest_annual(period_rows, metric):
     ]
     if not candidates:
         return ""
-    row = max(candidates, key=lambda x: int(x["fiscal_year"]))
+    dated = [row for row in candidates if str(row.get("fiscal_year", "")).isdigit()]
+    row = max(dated, key=lambda x: int(x["fiscal_year"])) if dated else candidates[-1]
     return row["value"]
 
 def main():
@@ -189,8 +192,11 @@ def main():
 
                 # PAGE_READ is not a validation pass. Mark only structurally usable pages.
                 required = ["pe_ttm", "eps_ttm", "navps", "annual_eps", "annual_nocfps"]
-                missing = [key for key in required if not fields.get(key)]
+                missing = [key for key in required if fields.get(key) == ""]
                 record["missing_required_fields"] = missing
+                record["source_na_fields"] = [
+                    key for key in required if SOURCE_NA_RE.fullmatch(str(fields.get(key, "")))
+                ]
                 record["status"] = (
                     "DATA_VALIDATED" if len(raw) > 300 and not missing and period_rows
                     else "DATA_INCOMPLETE"
