@@ -7,8 +7,11 @@ BASE = "https://www.dse.com.bd"
 OUT = "research_output"
 os.makedirs(OUT, exist_ok=True)
 
-async def txt(loc, limit=60000):
-    try: return (await loc.inner_text(timeout=10000))[:limit]
+async def txt(loc, limit=None):
+    # Keep the complete rendered text. The former 60k slice silently truncated 25 companies.
+    try:
+        value = await loc.inner_text(timeout=30000)
+        return value if limit is None else value[:limit]
     except Exception: return ""
 
 async def html(loc, limit=100000):
@@ -61,8 +64,8 @@ async def click_tab(page, term):
     return {"clicked":True,"url":page.url,"text":await txt(page.locator("main").first),
             "html":await html(page.locator("main").first),"links":await all_links(page)}
 
-async def expand_disclosures(page, max_clicks=12):
-    # Click only a visible Load more control; bounded to avoid infinite pagination.
+async def expand_disclosures(page, max_clicks=100):
+    # Click visible Load more controls until exhausted; retain a high safety bound.
     clicks=0
     while clicks < max_clicks:
         candidates=page.get_by_text(re.compile(r"^\s*Load more\s*$",re.I))
@@ -73,7 +76,7 @@ async def expand_disclosures(page, max_clicks=12):
             if not await target.is_visible(): break
             await target.scroll_into_view_if_needed(timeout=5000)
             await target.click(timeout=8000)
-            await page.wait_for_timeout(900)
+            await page.wait_for_timeout(1200)
             clicks += 1
         except Exception: break
     return clicks
