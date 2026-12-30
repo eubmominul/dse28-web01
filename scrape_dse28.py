@@ -32,14 +32,18 @@ def lines_of(text):
     return [clean(x) for x in text.splitlines() if clean(x)]
 
 def first_labeled_value(lines, labels):
-    """Read only a value on the same line as an exact label."""
-    for line in lines:
+    """Read a value either after a label on the same line or on the next line."""
+    blocked = {"buy/sell", "query", "news"}
+    for i, line in enumerate(lines):
         for label in labels:
-            m = re.match(rf"^{re.escape(label)}\s*:\s*(.+?)\s*$", line, re.I)
-            if m:
-                value = m.group(1).strip()
-                if value and value.lower() not in {"buy/sell", "query", "news"}:
-                    return value[:180]
+            m = re.match(rf"^{re.escape(label)}\\s*:?\\s*(.*?)\\s*$", line, re.I)
+            if not m:
+                continue
+            value = m.group(1).strip()
+            if not value and i + 1 < len(lines):
+                value = lines[i + 1].strip()
+            if value and value.lower() not in blocked and NUM_RE.fullmatch(value):
+                return value[:180]
     return ""
 
 def parse_period_rows(text):
@@ -133,6 +137,25 @@ def main():
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(2500)
+
+                # Financial metrics are loaded by the Ionic "Fundamental" segment.
+                try:
+                    segment = page.locator("ion-segment-button").filter(
+                        has_text=re.compile(r"^\\s*Fundamental\\s*$", re.I)
+                    ).first
+                    if segment.count() and segment.is_visible():
+                        segment.click(timeout=10000)
+                        page.wait_for_timeout(1500)
+                        record["fundamental_tab_clicked"] = True
+                    else:
+                        exact_text = page.get_by_text("Fundamental", exact=True).last
+                        if exact_text.is_visible():
+                            exact_text.click(timeout=10000)
+                            page.wait_for_timeout(1500)
+                            record["fundamental_tab_clicked"] = True
+                except Exception as tab_error:
+                    record["tab_error"] = str(tab_error)[:300]
+
                 raw = page.locator("body").inner_text()
                 record["raw_text"] = raw[:60000]
                 lines = lines_of(raw)
