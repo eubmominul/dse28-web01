@@ -28,7 +28,7 @@ jobs:
       - name: Upload source probe results
         uses: actions/upload-artifact@v4
         with:
-          name: dse28-official-source-probe-\${{ github.run_number }}
+          name: dse28-official-source-probe-${{ github.run_number }}
           path: research_output/
           if-no-files-found: error
           retention-days: 30
