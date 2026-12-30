@@ -53,31 +53,36 @@ for c in companies:
             cells=[x.strip() for x in re.split(r"\t+",s)]
             if len(cells)>=2: interim.append({"ticker":ticker,"metric":cells[0],"raw_values_json":json.dumps(cells[1:],ensure_ascii=False),"raw_row":s,"source_url":fu,"status":"DSE RENDERED — PENDING OFFICIAL REPORT CROSS-CHECK"})
     disclosures.extend(parse_disclosures(ticker,dt,du))
-    # Keep only likely issuer documents and issuer-domain links; discard generic DSE navigation and other ticker pages.
+    # Retain only links that look like issuer-specific financial evidence.
+    # Generic DSE footer/navigation links are not company evidence.
     seen=set()
+    evidence_terms=("annual report","financial statement","audited","quarterly","half yearly","half-yearly","q1","q2","q3","q4","eps","nav","nocfps","dividend","psi","price sensitive","investor relations","annualreport","financialreport")
     for tabname,tab in tabs.items():
         for item in tab.get("links",[]):
             u=clean_url(item.get("href")); p=urlparse(u)
             if not u or p.scheme not in ("http","https"): continue
             host=(p.netloc or "").lower()
             path=(p.path or "").lower()
-            is_pdf=path.endswith(".pdf") or ".pdf?" in u.lower() or "download" in path or "document" in path
-            is_issuer=host and "dse.com.bd" not in host and "dsebd.org" not in host and not any(x in host for x in ("facebook.com","youtube.com","linkedin.com","twitter.com","x.com","instagram.com"))
-            if not (is_pdf or is_issuer): continue
+            label=(item.get("text","") or "").lower()
+            combined=label+" "+path+" "+u.lower()
+            if any(x in host for x in ("facebook.com","youtube.com","linkedin.com","twitter.com","x.com","instagram.com")): continue
+            is_dse_document=("dse.com.bd" in host or "dsebd.org" in host) and any(x in combined for x in evidence_terms)
+            is_issuer_document=("dse.com.bd" not in host and "dsebd.org" not in host) and any(x in combined for x in evidence_terms) and (path.endswith(".pdf") or "download" in path or "report" in path or "financial" in path)
+            if not (is_dse_document or is_issuer_document): continue
             key=(ticker,u)
             if key in seen: continue
             seen.add(key)
-            links.append({"ticker":ticker,"tab":tabname,"text":item.get("text",""),"url":u,"type":"PDF/DOCUMENT CANDIDATE" if is_pdf else "EXTERNAL DOMAIN CANDIDATE","status":"PENDING SOURCE REVIEW"})
+            links.append({"ticker":ticker,"tab":tabname,"text":item.get("text",""),"url":u,"type":"ISSUER FINANCIAL EVIDENCE CANDIDATE","status":"PENDING SOURCE REVIEW"})
     # Disclosure deduplication within ticker; keep all unique content.
     # Quality and capture-limit diagnostics.
-    cap=(len(dt)>=60000 or c.get("load_more_clicks",0)>=100)
+    cap=(c.get("load_more_clicks",0)>=100)
     disc_count=sum(1 for x in disclosures if x["ticker"]==ticker)
     fin_count=sum(1 for x in financial if x["ticker"]==ticker)
     int_count=sum(1 for x in interim if x["ticker"]==ticker)
     ca=tabs.get("Corporate actions",{})
     disc_norm=re.sub(r"\s+"," ",tabs.get("Disclosures",{}).get("text","")).strip()
     ca_norm=re.sub(r"\s+"," ",ca.get("text","")).strip()
-    quality.append({"ticker":ticker,"page_status":c.get("status",""),"financial_tab_clicked":tabs.get("Financials",{}).get("clicked",False),"disclosure_tab_clicked":tabs.get("Disclosures",{}).get("clicked",False),"corporate_actions_clicked":ca.get("clicked",False),"corporate_actions_distinct_content":bool(ca_norm and ca_norm!=disc_norm),"financial_chars":len(ft),"audited_annual_rows":fin_count,"interim_rows":int_count,"disclosures_parsed":disc_count,"disclosure_chars":len(dt),"disclosure_may_be_truncated":cap,"truncation_reason":"PAGINATION_SAFETY_LIMIT" if c.get("load_more_clicks",0)>=100 else ("TEXT_AT_OR_ABOVE_60000_RECHECK" if len(dt)>=60000 else "NONE_DETECTED"),"load_more_clicks":c.get("load_more_clicks",0),"status":"REVIEW — DSE rendered data is not issuer-report verified"})
+    quality.append({"ticker":ticker,"page_status":c.get("status",""),"financial_tab_clicked":tabs.get("Financials",{}).get("clicked",False),"disclosure_tab_clicked":tabs.get("Disclosures",{}).get("clicked",False),"corporate_actions_clicked":ca.get("clicked",False),"corporate_actions_distinct_content":bool(ca_norm and ca_norm!=disc_norm),"financial_chars":len(ft),"audited_annual_rows":fin_count,"interim_rows":int_count,"disclosures_parsed":disc_count,"disclosure_chars":len(dt),"disclosure_may_be_truncated":cap,"large_disclosure_review_required":len(dt)>=60000,"truncation_reason":"PAGINATION_SAFETY_LIMIT" if c.get("load_more_clicks",0)>=100 else "NONE_DETECTED","load_more_clicks":c.get("load_more_clicks",0),"status":"REVIEW — DSE rendered data is not issuer-report verified"})
 # Deduplicate disclosures by stable content hash.
 dedup={}; 
 for d in disclosures:
