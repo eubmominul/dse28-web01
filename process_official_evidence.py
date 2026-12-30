@@ -70,14 +70,14 @@ for c in companies:
             links.append({"ticker":ticker,"tab":tabname,"text":item.get("text",""),"url":u,"type":"PDF/DOCUMENT CANDIDATE" if is_pdf else "EXTERNAL DOMAIN CANDIDATE","status":"PENDING SOURCE REVIEW"})
     # Disclosure deduplication within ticker; keep all unique content.
     # Quality and capture-limit diagnostics.
-    cap=len(dt)>=59990
+    cap=(len(dt)>=60000 or c.get("load_more_clicks",0)>=100)
     disc_count=sum(1 for x in disclosures if x["ticker"]==ticker)
     fin_count=sum(1 for x in financial if x["ticker"]==ticker)
     int_count=sum(1 for x in interim if x["ticker"]==ticker)
     ca=tabs.get("Corporate actions",{})
     disc_norm=re.sub(r"\s+"," ",tabs.get("Disclosures",{}).get("text","")).strip()
     ca_norm=re.sub(r"\s+"," ",ca.get("text","")).strip()
-    quality.append({"ticker":ticker,"page_status":c.get("status",""),"financial_tab_clicked":tabs.get("Financials",{}).get("clicked",False),"disclosure_tab_clicked":tabs.get("Disclosures",{}).get("clicked",False),"corporate_actions_clicked":ca.get("clicked",False),"corporate_actions_distinct_content":bool(ca_norm and ca_norm!=disc_norm),"financial_chars":len(ft),"audited_annual_rows":fin_count,"interim_rows":int_count,"disclosures_parsed":disc_count,"disclosure_chars":len(dt),"disclosure_may_be_truncated":cap,"load_more_clicks":c.get("load_more_clicks",0),"status":"REVIEW — DSE rendered data is not issuer-report verified"})
+    quality.append({"ticker":ticker,"page_status":c.get("status",""),"financial_tab_clicked":tabs.get("Financials",{}).get("clicked",False),"disclosure_tab_clicked":tabs.get("Disclosures",{}).get("clicked",False),"corporate_actions_clicked":ca.get("clicked",False),"corporate_actions_distinct_content":bool(ca_norm and ca_norm!=disc_norm),"financial_chars":len(ft),"audited_annual_rows":fin_count,"interim_rows":int_count,"disclosures_parsed":disc_count,"disclosure_chars":len(dt),"disclosure_may_be_truncated":cap,"truncation_reason":"PAGINATION_SAFETY_LIMIT" if c.get("load_more_clicks",0)>=100 else ("TEXT_AT_OR_ABOVE_60000_RECHECK" if len(dt)>=60000 else "NONE_DETECTED"),"load_more_clicks":c.get("load_more_clicks",0),"status":"REVIEW — DSE rendered data is not issuer-report verified"})
 # Deduplicate disclosures by stable content hash.
 dedup={}; 
 for d in disclosures:
