@@ -1,4 +1,4 @@
-name: DSE28 Official Research Discovery
+name: DSE28 Bulk Official Financial and Disclosure Collection
 
 on:
   workflow_dispatch:
@@ -24,12 +24,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Inspect rendered DSE company pages and data requests
+      - name: Collect rendered DSE28 financial tables, disclosures, corporate actions and source links
         run: python official_source_probe.py
       - name: Upload browser inspection results
         uses: actions/upload-artifact@v4
         with:
-          name: dse28-browser-source-inspection-${{ github.run_number }}
+          name: dse28-bulk-official-collection-${{ github.run_number }}
           path: research_output/
           if-no-files-found: error
           retention-days: 30
