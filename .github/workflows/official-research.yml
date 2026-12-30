@@ -26,6 +26,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Collect rendered DSE28 financial tables, disclosures, corporate actions and source links
         run: python official_source_probe.py
+      - name: Normalize and quality-check collected evidence
+        run: python process_official_evidence.py
       - name: Upload browser inspection results
         uses: actions/upload-artifact@v4
         with:
