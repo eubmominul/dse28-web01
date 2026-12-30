@@ -36,7 +36,7 @@ def first_labeled_value(lines, labels):
     blocked = {"buy/sell", "query", "news"}
     for i, line in enumerate(lines):
         for label in labels:
-            m = re.match(rf"^{re.escape(label)}\\s*:?\\s*(.*?)\\s*$", line, re.I)
+            m = re.match(rf"^{re.escape(label)}\s*:?\s*(.*?)\s*$", line, re.I)
             if not m:
                 continue
             value = m.group(1).strip()
@@ -141,7 +141,7 @@ def main():
                 # Financial metrics are loaded by the Ionic "Fundamental" segment.
                 try:
                     segment = page.locator("ion-segment-button").filter(
-                        has_text=re.compile(r"^\\s*Fundamental\\s*$", re.I)
+                        has_text=re.compile(r"^\s*Fundamental\s*$", re.I)
                     ).first
                     if segment.count() and segment.is_visible():
                         segment.click(timeout=10000)
