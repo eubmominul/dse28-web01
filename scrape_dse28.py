@@ -240,6 +240,8 @@ def main():
                 record["error"] = str(error)[:500]
 
             records.append(record)
+            if ticker == "ACMELAB":
+                print("ACMELAB_DIAGNOSTICS:", json.dumps(record.get("diagnostics", {}), ensure_ascii=False), flush=True)
             print(json.dumps({
                 "ticker": ticker,
                 "status": record["status"],
