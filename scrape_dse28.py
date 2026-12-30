@@ -159,7 +159,21 @@ def main():
                 except Exception as tab_error:
                     record["tab_error"] = str(tab_error)[:300]
 
-                raw = page.locator("body").inner_text()
+                raw = ""
+                # Retry transient/blank page loads (e.g. ACMELAB) before marking data incomplete.
+                for attempt in range(3):
+                    try:
+                        raw = page.locator("body").inner_text(timeout=15000)
+                    except Exception:
+                        raw = ""
+                    if len(raw.strip()) > 300:
+                        break
+                    page.wait_for_timeout(2500)
+                    try:
+                        page.reload(wait_until="domcontentloaded", timeout=60000)
+                        page.wait_for_timeout(3000)
+                    except Exception:
+                        pass
                 record["raw_text"] = raw[:60000]
                 lines = lines_of(raw)
 
