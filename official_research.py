@@ -12,20 +12,46 @@ S = requests.Session()
 S.headers.update({"User-Agent":"Mozilla/5.0 (compatible; DSE28Research/1.0)"})
 
 def search_web(query, limit=8):
+    """Collect actual result links; ignore search-engine feedback/challenge pages."""
     out=[]
-    for base in ["https://www.google.com/search?q=","https://html.duckduckgo.com/html/?q="]:
+    seen=set()
+    providers=[
+        ("https://www.google.com/search?q=", "google"),
+        ("https://html.duckduckgo.com/html/?q=", "duckduckgo"),
+        ("https://www.bing.com/search?q=", "bing"),
+    ]
+    blocked=("google.com","duckduckgo.com","bing.com","microsoft.com")
+    for base,provider in providers:
         try:
             r=S.get(base+quote(query),timeout=25)
-            if r.status_code != 200: continue
+            if r.status_code != 200:
+                continue
             soup=BeautifulSoup(r.text,"html.parser")
-            for a in soup.select("a[href]"):
-                u=a.get("href",""); title=" ".join(a.get_text(" ",strip=True).split())
-                if u.startswith("http") and title and "google.com/search" not in u and "duckduckgo.com" not in u and u not in [x["url"] for x in out]:
-                    out.append({"title":title[:250],"url":u})
-                if len(out)>=limit: return out[:limit]
-        except Exception: pass
+            if provider=="google":
+                anchors=soup.select("div.MjjYud a[href], a[href]")
+            elif provider=="duckduckgo":
+                anchors=soup.select("a.result__a[href]")
+            else:
+                anchors=soup.select("li.b_algo h2 a[href]")
+            for a in anchors:
+                u=a.get("href","").strip()
+                title=" ".join(a.get_text(" ",strip=True).split())
+                host=(urlparse(u).hostname or "").lower()
+                if not u.startswith("http") or not title or not host:
+                    continue
+                if any(host==d or host.endswith("."+d) for d in blocked):
+                    continue
+                if "feedback" in u.lower() or "support.google" in host:
+                    continue
+                if u in seen:
+                    continue
+                seen.add(u)
+                out.append({"title":title[:250],"url":u})
+                if len(out)>=limit:
+                    return out[:limit]
+        except Exception as exc:
+            print("Search provider issue",provider,type(exc).__name__,flush=True)
     return out[:limit]
-
 def domain_class(url):
     host=(urlparse(url).hostname or "").lower()
     if host.endswith("dsebd.org"): return "DSE_OFFICIAL_DOMAIN"
