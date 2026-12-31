@@ -207,7 +207,7 @@ def main():
         page.on("requestfailed", lambda req: failed_requests.append({"url": req.url[:300], "failure": str(req.failure)[:200]}))
 
         for ticker in TICKERS:
-            url = BASE_URL.format(ticker)
+            url = ("https://stocknow.com.bd/search?symbol=ACMELAB" if ticker == "ACMELAB" else BASE_URL.format(ticker))
             record = {
                 "ticker": ticker,
                 "source_url": url,
@@ -222,21 +222,6 @@ def main():
                 response = page.goto(url, wait_until="domcontentloaded", timeout=60000)
                 record["http_status"] = response.status if response else None
                 page.wait_for_timeout(2500)
-                # ACMELAB direct route currently resolves to the generic stock board.
-                # Resolve its exact company link through StockNow's own search page.
-                if ticker == "ACMELAB":
-                    record["status"] = "DEFERRED"
-                    record["error"] = "ACMELAB deferred for separate route review; excluded from this collection pass."
-                    records.append(record)
-                    print(json.dumps({
-                        "ticker": ticker,
-                        "status": "DEFERRED",
-                        "fields_found": 0,
-                        "period_rows_found": 0,
-                        "missing_required_fields": ["route_review_deferred"]
-                    }), flush=True)
-                    time.sleep(1.2)
-                    continue
                 if ticker == "ACMELAB":
                     record["diagnostics"] = {
                         "initial_url": page.url,
