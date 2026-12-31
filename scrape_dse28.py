@@ -347,7 +347,9 @@ def main():
 
         browser.close()
 
-    write_artifacts(records, batch_id)\n\n    payload = {"token": token, "batch_id": batch_id, "records": records}
+    write_artifacts(records, batch_id)
+
+    payload = {"token": token, "batch_id": batch_id, "records": records}
     request = urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
