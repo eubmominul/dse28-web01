@@ -145,6 +145,55 @@ def resolve_company_page(page, ticker):
         "body_preview": body[:2500]
     }
 
+
+def write_artifacts(records, batch_id):
+    """Create portable JSON and XLSX snapshots for each successful collection run."""
+    os.makedirs("artifacts", exist_ok=True)
+    stamp = batch_id.replace(":", "-")
+    json_path = os.path.join("artifacts", f"DSE28_{stamp}.json")
+    xlsx_path = os.path.join("artifacts", f"DSE28_{stamp}.xlsx")
+
+    with open(json_path, "w", encoding="utf-8") as handle:
+        json.dump({"batch_id": batch_id, "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "records": records}, handle, ensure_ascii=False, indent=2)
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Collection Summary"
+    ws.append(["Ticker", "Status", "Fields Found", "Period Rows", "Missing Required", "Collected At", "Source URL", "Error"])
+    for rec in records:
+        ws.append([rec.get("ticker",""), rec.get("status",""), rec.get("fields_found",0), rec.get("period_rows_found",0), ", ".join(rec.get("missing_required_fields",[])), rec.get("collected_at",""), rec.get("source_url",""), rec.get("error","")])
+
+    wf = wb.create_sheet("Fundamentals")
+    field_names = ["pe_ttm","eps_ttm","navps","annual_eps","annual_nocfps","dividend","dividend_yield","total_shares","paid_up_capital","market_cap","long_term_loan","short_term_loan","reserve_surplus","year_end","operational_status"]
+    wf.append(["Ticker"] + field_names + ["Status","Collected At","Source URL"])
+    for rec in records:
+        fields = rec.get("fields",{})
+        wf.append([rec.get("ticker","")] + [fields.get(k,"") for k in field_names] + [rec.get("status",""),rec.get("collected_at",""),rec.get("source_url","")])
+
+    wp = wb.create_sheet("Period History")
+    wp.append(["Ticker","Metric","Period Label","Period Code","Fiscal Year","Value","Change","Period Basis","Source"])
+    for rec in records:
+        for row in rec.get("period_rows",[]):
+            wp.append([rec.get("ticker",""),row.get("metric",""),row.get("period_label",""),row.get("period_code",""),row.get("fiscal_year",""),row.get("value",""),row.get("change",""),row.get("period_basis",""),row.get("source","")])
+
+    for sheet in wb.worksheets:
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        for cell in sheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="17365D")
+            cell.alignment = Alignment(wrap_text=True)
+        for col in sheet.columns:
+            values = [len(str(c.value or "")) for c in list(col)[:150]]
+            width = min(max(max(values, default=10) + 2, 12), 42)
+            sheet.column_dimensions[get_column_letter(col[0].column)].width = width
+    wb.save(xlsx_path)
+    print("ARTIFACTS CREATED:", json.dumps({"json": json_path, "xlsx": xlsx_path, "records": len(records)}), flush=True)
+
 def main():
     endpoint = os.environ["APPS_SCRIPT_URL"]
     token = os.environ["EXPORT_TOKEN"]
@@ -298,7 +347,7 @@ def main():
 
         browser.close()
 
-    payload = {"token": token, "batch_id": batch_id, "records": records}
+    write_artifacts(records, batch_id)\n\n    payload = {"token": token, "batch_id": batch_id, "records": records}
     request = urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
