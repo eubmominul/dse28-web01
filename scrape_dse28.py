@@ -176,12 +176,18 @@ def main():
                 # ACMELAB direct route currently resolves to the generic stock board.
                 # Resolve its exact company link through StockNow's own search page.
                 if ticker == "ACMELAB":
-                    route_diag = resolve_company_page(page, ticker)
-                    record["route_resolution"] = route_diag
-                    if not route_diag.get("resolved"):
-                        raise RuntimeError("StockNow search did not expose an exact company detail link")
-                    if len(page.locator("body").inner_text(timeout=15000)) < 300:
-                        raise RuntimeError("Resolved ACMELAB detail page is blank")
+                    record["status"] = "DEFERRED"
+                    record["error"] = "ACMELAB deferred for separate route review; excluded from this collection pass."
+                    records.append(record)
+                    print(json.dumps({
+                        "ticker": ticker,
+                        "status": "DEFERRED",
+                        "fields_found": 0,
+                        "period_rows_found": 0,
+                        "missing_required_fields": ["route_review_deferred"]
+                    }), flush=True)
+                    time.sleep(1.2)
+                    continue
                 if ticker == "ACMELAB":
                     record["diagnostics"] = {
                         "initial_url": page.url,
