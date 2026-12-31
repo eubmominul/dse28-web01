@@ -26,7 +26,7 @@ jobs:
 
       - name: Install Playwright
         run: |
-          pip install playwright
+          pip install playwright openpyxl
           playwright install --with-deps chromium
 
       - name: Collect StockNow DSE28 Fundamentals
@@ -34,3 +34,11 @@ jobs:
           APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
           EXPORT_TOKEN: ${{ secrets.EXPORT_TOKEN }}
         run: python scrape_dse28.py
+
+      - name: Upload DSE28 report artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dse28-report-${{ github.run_number }}
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30
